@@ -1,0 +1,1208 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "REFRAG API",
+    "description" : "## RL-Enhanced Retrieval-Augmented Generation Pipeline\n\nREFRAG combines a **reinforcement-learning importance scorer** with a\nhybrid retrieval strategy (dense + keyword) to deliver accurate,\ncontext-aware answers from your document corpus.\n\n### Quick Links\n- **Swagger UI**: `/docs`\n- **ReDoc**: `/redoc`\n- **OpenAPI JSON**: `/openapi.json`\n",
+    "license" : {
+      "name" : "MIT"
+    },
+    "version" : "1.0.0"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8000",
+    "description" : "Local development server"
+  } ],
+  "tags" : [ {
+    "name" : "Query",
+    "description" : "Submit questions to the RAG pipeline and receive AI-generated answers."
+  }, {
+    "name" : "Retrieve",
+    "description" : "Retrieve raw chunks from the vector store without LLM generation. Useful for inspection, debugging, or custom pipelines."
+  }, {
+    "name" : "Index",
+    "description" : "Ingest, upload, and delete documents in the vector store."
+  }, {
+    "name" : "Files",
+    "description" : "Presigned-URL file upload workflow: request upload URL → confirm → process."
+  }, {
+    "name" : "Stats",
+    "description" : "Health checks and pipeline statistics."
+  } ],
+  "paths" : {
+    "/query" : {
+      "post" : {
+        "tags" : [ "Query" ],
+        "summary" : "Full RAG query",
+        "description" : "Submit a question and receive a complete answer with retrieved context.",
+        "operationId" : "query",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QueryRequest"
+              },
+              "example" : {
+                "question" : "What is reinforcement learning?",
+                "namespace" : "",
+                "use_rl" : true
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful RAG response.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QueryResponse"
+                },
+                "example" : {
+                  "answer" : "Reinforcement learning is...",
+                  "context" : [ {
+                    "text" : "RL is a type of ML...",
+                    "score" : 0.92
+                  } ]
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/query/stream" : {
+      "post" : {
+        "tags" : [ "Query" ],
+        "summary" : "Streaming RAG query",
+        "description" : "Submit a question and receive a streaming token-by-token answer (text/plain).",
+        "operationId" : "queryStream",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Streaming text response.",
+            "content" : {
+              "text/plain" : {
+                "schema" : { }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/retrieve" : {
+      "post" : {
+        "tags" : [ "Retrieve" ],
+        "summary" : "Retrieve chunks only (no generation)",
+        "description" : "Submit a question and receive the top-K most relevant chunks with RL policy applied. No LLM generation is performed — useful for inspecting what the retriever finds, debugging relevance, or building custom pipelines on top of raw chunks.",
+        "operationId" : "retrieve",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RetrieveRequest"
+              },
+              "example" : {
+                "question" : "What is reinforcement learning?",
+                "namespace" : "",
+                "top_k" : 2,
+                "use_rl" : true
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Retrieved chunks.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RetrieveResponse"
+                },
+                "example" : {
+                  "query" : "What is RL?",
+                  "chunks" : [ {
+                    "id" : "doc1-0",
+                    "text" : "RL is...",
+                    "score" : 0.95,
+                    "token_count" : 128,
+                    "is_decompressed" : true,
+                    "metadata" : { }
+                  } ],
+                  "chunks_retrieved" : 2,
+                  "top_k" : 2,
+                  "timing" : {
+                    "encode_s" : 0.05,
+                    "retrieve_s" : 0.12,
+                    "policy_s" : 0.01,
+                    "total_s" : 0.18
+                  }
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/index/document" : {
+      "post" : {
+        "tags" : [ "Index" ],
+        "summary" : "Index a single document",
+        "description" : "Split the document into chunks, embed them, and upsert into Pinecone.",
+        "operationId" : "indexDocument",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IndexDocumentRequest"
+              },
+              "example" : {
+                "text" : "Reinforcement learning is a subfield of machine learning...",
+                "doc_id" : "report-2024",
+                "namespace" : ""
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Document indexed successfully.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IndexDocumentResponse"
+                },
+                "example" : {
+                  "doc_id" : "report-2024",
+                  "chunks_indexed" : 12
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/index/documents" : {
+      "post" : {
+        "tags" : [ "Index" ],
+        "summary" : "Batch-index documents",
+        "description" : "Index several documents in a single request.",
+        "operationId" : "indexDocuments",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IndexDocumentsRequest"
+              },
+              "example" : {
+                "documents" : [ {
+                  "id" : "doc1",
+                  "text" : "Hello world"
+                }, {
+                  "id" : "doc2",
+                  "text" : "Second document"
+                } ],
+                "namespace" : ""
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Documents indexed successfully.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IndexDocumentsResponse"
+                },
+                "example" : {
+                  "documents_count" : 5,
+                  "total_chunks_indexed" : 47
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/index/upload" : {
+      "post" : {
+        "tags" : [ "Index" ],
+        "summary" : "Upload & index a file",
+        "description" : "Upload a text file directly; it will be chunked and indexed immediately.",
+        "operationId" : "indexUpload",
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "required" : [ "file" ],
+                "properties" : {
+                  "file" : {
+                    "description" : "The text file to upload and index.",
+                    "format" : "binary"
+                  },
+                  "namespace" : {
+                    "description" : "Pinecone namespace for indexing.",
+                    "default" : ""
+                  }
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "File indexed successfully.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UploadIndexResponse"
+                },
+                "example" : {
+                  "filename" : "report.txt",
+                  "doc_id" : "report",
+                  "chunks_indexed" : 8
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Unsupported file type or empty file.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/index" : {
+      "delete" : {
+        "tags" : [ "Index" ],
+        "summary" : "Delete vectors",
+        "description" : "Delete vectors by specific IDs, or wipe an entire namespace.",
+        "operationId" : "deleteVectors",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeleteRequest"
+              },
+              "example" : {
+                "ids" : [ "doc1_chunk_0", "doc1_chunk_1" ],
+                "namespace" : "",
+                "delete_all" : false
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Vectors deleted.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeleteResponse"
+                },
+                "example" : {
+                  "status" : "deleted"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/presigned-upload" : {
+      "post" : {
+        "tags" : [ "Files" ],
+        "summary" : "Get a presigned upload URL",
+        "description" : "Generate a UUID file ID, create a presigned PUT URL for MinIO, and return both to the client.",
+        "operationId" : "presignedUpload",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PresignedUploadRequest"
+              },
+              "example" : {
+                "filename" : "report.xlsx",
+                "content_type" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Presigned URL generated.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PresignedUploadResponse"
+                },
+                "example" : {
+                  "file_id" : "a1b2c3d4e5f6",
+                  "upload_url" : "http://minio:9000/refrag/a1b2c3d4e5f6.xlsx?X-Amz-...",
+                  "object_name" : "a1b2c3d4e5f6.xlsx"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "MinIO error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/{file_id}/confirm-upload" : {
+      "post" : {
+        "tags" : [ "Files" ],
+        "summary" : "Confirm a completed upload",
+        "description" : "Verify the file exists in MinIO, update status, and optionally trigger background processing.",
+        "operationId" : "confirmUpload",
+        "parameters" : [ {
+          "name" : "file_id",
+          "in" : "path",
+          "description" : "The file ID returned by the presigned-upload endpoint.",
+          "required" : true,
+          "style" : "simple",
+          "explode" : false,
+          "schema" : { }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmUploadRequest"
+              },
+              "example" : {
+                "auto_process" : true,
+                "namespace" : ""
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Upload confirmed.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConfirmUploadResponse"
+                },
+                "example" : {
+                  "file_id" : "a1b2c3d4e5f6",
+                  "status" : "uploaded",
+                  "size" : 102400,
+                  "content_type" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  "uploaded_at" : "2026-02-19T12:00:00+00:00"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "File record or MinIO object not found.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "File is not in pending-upload state.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "502" : {
+            "description" : "MinIO error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/{file_id}/process" : {
+      "post" : {
+        "tags" : [ "Files" ],
+        "summary" : "Process an uploaded file",
+        "description" : "Download the file from MinIO, extract text, chunk, embed, and upsert into Pinecone.",
+        "operationId" : "processFile",
+        "parameters" : [ {
+          "name" : "file_id",
+          "in" : "path",
+          "description" : "The file ID to process.",
+          "required" : true,
+          "style" : "simple",
+          "explode" : false,
+          "schema" : { }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProcessFileRequest"
+              },
+              "example" : {
+                "namespace" : ""
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "File processed and indexed.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProcessFileResponse"
+                },
+                "example" : {
+                  "file_id" : "a1b2c3d4e5f6",
+                  "status" : "indexed",
+                  "documents_extracted" : 3,
+                  "chunks_indexed" : 42,
+                  "namespace" : "",
+                  "indexed_at" : "2026-02-19T12:01:00+00:00"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "File record not found.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "File is not in a processable state.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Processing error.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files" : {
+      "get" : {
+        "tags" : [ "Files" ],
+        "summary" : "List all files",
+        "description" : "Return every file record with its current processing status.",
+        "operationId" : "listFiles",
+        "responses" : {
+          "200" : {
+            "description" : "List of file records.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/FileStatusResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/{file_id}" : {
+      "get" : {
+        "tags" : [ "Files" ],
+        "summary" : "Get file status",
+        "description" : "Return the processing status and metadata for a specific file.",
+        "operationId" : "getFile",
+        "parameters" : [ {
+          "name" : "file_id",
+          "in" : "path",
+          "description" : "The file ID to look up.",
+          "required" : true,
+          "style" : "simple",
+          "explode" : false,
+          "schema" : { }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "File status.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileStatusResponse"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "File record not found.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats" : {
+      "get" : {
+        "tags" : [ "Stats" ],
+        "summary" : "Pipeline statistics",
+        "description" : "Return vector count and per-namespace breakdown.",
+        "operationId" : "stats",
+        "responses" : {
+          "200" : {
+            "description" : "Statistics payload.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StatsResponse"
+                },
+                "example" : {
+                  "total_vectors" : 1024,
+                  "namespaces" : {
+                    "default" : 800,
+                    "finance" : 224
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stats/indexing" : {
+      "get" : {
+        "tags" : [ "Stats" ],
+        "summary" : "Indexing status overview",
+        "description" : "Return a summary of all file indexing activity: counts by status, total chunks indexed, and the per-file breakdown.",
+        "operationId" : "indexingStatus",
+        "responses" : {
+          "200" : {
+            "description" : "Indexing status summary.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IndexingStatusResponse"
+                },
+                "example" : {
+                  "total_files" : 3,
+                  "by_status" : {
+                    "indexed" : 2,
+                    "processing" : 1
+                  },
+                  "total_chunks_indexed" : 85,
+                  "files" : [ {
+                    "file_id" : "abc123",
+                    "original_filename" : "data.xlsx",
+                    "status" : "indexed",
+                    "chunks_indexed" : 50,
+                    "namespace" : "",
+                    "indexed_at" : "2026-02-19T12:01:00+00:00"
+                  }, {
+                    "file_id" : "def456",
+                    "original_filename" : "report.txt",
+                    "status" : "indexed",
+                    "chunks_indexed" : 35,
+                    "namespace" : "",
+                    "indexed_at" : "2026-02-19T12:02:00+00:00"
+                  }, {
+                    "file_id" : "ghi789",
+                    "original_filename" : "notes.md",
+                    "status" : "processing",
+                    "chunks_indexed" : 0,
+                    "namespace" : ""
+                  } ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health" : {
+      "get" : {
+        "tags" : [ "Stats" ],
+        "summary" : "Health check",
+        "description" : "Simple liveness probe.",
+        "operationId" : "health",
+        "responses" : {
+          "200" : {
+            "description" : "Service is healthy.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HealthResponse"
+                },
+                "example" : {
+                  "status" : "ok"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "QueryRequest" : {
+        "required" : [ "question" ],
+        "properties" : {
+          "question" : {
+            "description" : "The natural-language question to ask."
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace to query.",
+            "default" : ""
+          },
+          "system_prompt" : {
+            "description" : "Optional system prompt override.",
+            "nullable" : true
+          },
+          "use_rl" : {
+            "description" : "Whether to use the RL importance scorer.",
+            "default" : true
+          }
+        }
+      },
+      "RetrieveRequest" : {
+        "required" : [ "question" ],
+        "properties" : {
+          "question" : {
+            "description" : "The natural-language question to retrieve chunks for."
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace to query.",
+            "default" : ""
+          },
+          "top_k" : {
+            "maximum" : 100,
+            "minimum" : 1,
+            "description" : "Number of top chunks to retrieve.",
+            "default" : 2
+          },
+          "use_rl" : {
+            "description" : "Whether to apply the RL importance policy on retrieved chunks.",
+            "default" : true
+          }
+        }
+      },
+      "IndexDocumentRequest" : {
+        "required" : [ "doc_id", "text" ],
+        "properties" : {
+          "text" : {
+            "description" : "Full text content of the document."
+          },
+          "doc_id" : {
+            "description" : "Unique document identifier."
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace.",
+            "default" : ""
+          },
+          "metadata" : {
+            "description" : "Optional metadata dict to attach.",
+            "nullable" : true
+          }
+        }
+      },
+      "IndexDocumentsRequest" : {
+        "required" : [ "documents" ],
+        "properties" : {
+          "documents" : {
+            "description" : "List of documents, each with 'id', 'text', and optional 'metadata'.",
+            "items" : {
+              "required" : [ "id", "text" ],
+              "properties" : {
+                "id" : { },
+                "text" : { },
+                "metadata" : { }
+              }
+            }
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace.",
+            "default" : ""
+          }
+        }
+      },
+      "DeleteRequest" : {
+        "properties" : {
+          "ids" : {
+            "description" : "Specific vector IDs to delete.",
+            "items" : { },
+            "nullable" : true
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace.",
+            "default" : ""
+          },
+          "delete_all" : {
+            "description" : "If true, delete all vectors in the namespace.",
+            "default" : false
+          }
+        }
+      },
+      "PresignedUploadRequest" : {
+        "required" : [ "filename" ],
+        "properties" : {
+          "filename" : {
+            "description" : "Original file name (e.g. report.xlsx)."
+          },
+          "content_type" : {
+            "description" : "MIME type of the file.",
+            "default" : "application/octet-stream"
+          }
+        }
+      },
+      "ConfirmUploadRequest" : {
+        "properties" : {
+          "auto_process" : {
+            "description" : "Automatically process and index the file after confirmation.",
+            "default" : true
+          },
+          "namespace" : {
+            "description" : "Pinecone namespace for indexing.",
+            "default" : ""
+          }
+        }
+      },
+      "ProcessFileRequest" : {
+        "properties" : {
+          "namespace" : {
+            "description" : "Pinecone namespace to index into.",
+            "default" : ""
+          }
+        }
+      },
+      "QueryResponse" : {
+        "required" : [ "answer" ],
+        "properties" : {
+          "answer" : {
+            "description" : "Generated answer."
+          },
+          "context" : {
+            "description" : "Retrieved context chunks.",
+            "items" : {
+              "properties" : {
+                "text" : { },
+                "score" : { }
+              }
+            },
+            "nullable" : true
+          }
+        }
+      },
+      "RetrieveChunk" : {
+        "required" : [ "id", "score", "text" ],
+        "properties" : {
+          "id" : {
+            "description" : "Chunk ID."
+          },
+          "text" : {
+            "description" : "Chunk text content."
+          },
+          "score" : {
+            "description" : "Importance / similarity score."
+          },
+          "token_count" : {
+            "description" : "Token count of the chunk.",
+            "default" : 0
+          },
+          "is_decompressed" : {
+            "description" : "Whether RL policy marked this for decompression.",
+            "default" : false
+          },
+          "metadata" : {
+            "description" : "Chunk metadata.",
+            "nullable" : true
+          }
+        }
+      },
+      "RetrieveTiming" : {
+        "required" : [ "encode_s", "policy_s", "retrieve_s", "total_s" ],
+        "properties" : {
+          "encode_s" : {
+            "description" : "Time to encode the query (seconds)."
+          },
+          "retrieve_s" : {
+            "description" : "Time to retrieve from vector store (seconds)."
+          },
+          "policy_s" : {
+            "description" : "Time for RL policy decision (seconds)."
+          },
+          "total_s" : {
+            "description" : "Total retrieval time (seconds)."
+          }
+        }
+      },
+      "RetrieveResponse" : {
+        "required" : [ "chunks", "query", "timing" ],
+        "properties" : {
+          "query" : {
+            "description" : "The original query."
+          },
+          "chunks" : {
+            "description" : "Retrieved chunks sorted by score.",
+            "items" : {
+              "$ref" : "#/components/schemas/RetrieveChunk"
+            }
+          },
+          "chunks_retrieved" : {
+            "description" : "Number of chunks retrieved.",
+            "default" : 0
+          },
+          "top_k" : {
+            "description" : "The top_k value used.",
+            "default" : 2
+          },
+          "decompression_stats" : {
+            "description" : "RL decompression statistics.",
+            "nullable" : true
+          },
+          "timing" : {
+            "$ref" : "#/components/schemas/RetrieveTiming"
+          }
+        }
+      },
+      "IndexDocumentResponse" : {
+        "required" : [ "chunks_indexed", "doc_id" ],
+        "properties" : {
+          "doc_id" : { },
+          "chunks_indexed" : { }
+        }
+      },
+      "IndexDocumentsResponse" : {
+        "required" : [ "documents_count", "total_chunks_indexed" ],
+        "properties" : {
+          "documents_count" : { },
+          "total_chunks_indexed" : { }
+        }
+      },
+      "UploadIndexResponse" : {
+        "required" : [ "chunks_indexed", "doc_id", "filename" ],
+        "properties" : {
+          "filename" : { },
+          "doc_id" : { },
+          "chunks_indexed" : { }
+        }
+      },
+      "DeleteResponse" : {
+        "properties" : {
+          "status" : {
+            "default" : "deleted"
+          }
+        }
+      },
+      "PresignedUploadResponse" : {
+        "required" : [ "file_id", "object_name", "upload_url" ],
+        "properties" : {
+          "file_id" : { },
+          "upload_url" : { },
+          "object_name" : { }
+        }
+      },
+      "ConfirmUploadResponse" : {
+        "required" : [ "file_id", "size", "status", "uploaded_at" ],
+        "properties" : {
+          "file_id" : { },
+          "status" : { },
+          "size" : { },
+          "content_type" : {
+            "nullable" : true
+          },
+          "uploaded_at" : {
+            "format" : "date-time"
+          }
+        }
+      },
+      "ProcessFileResponse" : {
+        "required" : [ "chunks_indexed", "documents_extracted", "file_id", "indexed_at", "namespace", "status" ],
+        "properties" : {
+          "file_id" : { },
+          "status" : { },
+          "documents_extracted" : { },
+          "chunks_indexed" : { },
+          "namespace" : { },
+          "indexed_at" : {
+            "format" : "date-time"
+          }
+        }
+      },
+      "FileStatusResponse" : {
+        "required" : [ "created_at", "file_id", "original_filename", "status" ],
+        "properties" : {
+          "file_id" : { },
+          "original_filename" : { },
+          "status" : {
+            "description" : "One of: pending_upload, uploaded, processing, indexed, failed.",
+            "enum" : [ "pending_upload", "uploaded", "processing", "indexed", "failed" ]
+          },
+          "size" : {
+            "nullable" : true
+          },
+          "chunks_indexed" : {
+            "default" : 0
+          },
+          "namespace" : {
+            "default" : ""
+          },
+          "error" : {
+            "nullable" : true
+          },
+          "created_at" : {
+            "format" : "date-time"
+          },
+          "uploaded_at" : {
+            "format" : "date-time",
+            "nullable" : true
+          },
+          "indexed_at" : {
+            "format" : "date-time",
+            "nullable" : true
+          }
+        }
+      },
+      "StatsResponse" : {
+        "properties" : {
+          "total_vectors" : {
+            "nullable" : true
+          },
+          "namespaces" : {
+            "additionalProperties" : { },
+            "nullable" : true
+          }
+        }
+      },
+      "IndexingFileStatus" : {
+        "required" : [ "file_id", "original_filename", "status" ],
+        "properties" : {
+          "file_id" : {
+            "description" : "Unique file ID."
+          },
+          "original_filename" : {
+            "description" : "Original uploaded filename."
+          },
+          "status" : {
+            "description" : "Current processing status.",
+            "enum" : [ "pending_upload", "uploaded", "processing", "indexed", "failed" ]
+          },
+          "chunks_indexed" : {
+            "description" : "Number of chunks indexed so far.",
+            "default" : 0
+          },
+          "namespace" : {
+            "default" : ""
+          },
+          "error" : {
+            "description" : "Error message if failed.",
+            "nullable" : true
+          },
+          "indexed_at" : {
+            "description" : "ISO timestamp when indexing completed.",
+            "format" : "date-time",
+            "nullable" : true
+          }
+        }
+      },
+      "IndexingStatusResponse" : {
+        "required" : [ "by_status", "files", "total_chunks_indexed", "total_files" ],
+        "properties" : {
+          "total_files" : {
+            "description" : "Total number of tracked files."
+          },
+          "by_status" : {
+            "additionalProperties" : { },
+            "description" : "File count per status (e.g. indexed: 2, processing: 1)."
+          },
+          "total_chunks_indexed" : {
+            "description" : "Sum of chunks across all indexed files."
+          },
+          "files" : {
+            "description" : "Per-file breakdown.",
+            "items" : {
+              "$ref" : "#/components/schemas/IndexingFileStatus"
+            }
+          }
+        }
+      },
+      "HealthResponse" : {
+        "properties" : {
+          "status" : {
+            "default" : "ok"
+          }
+        }
+      },
+      "HTTPError" : {
+        "properties" : {
+          "detail" : {
+            "description" : "Human-readable error message."
+          }
+        }
+      },
+      "HTTPValidationError" : {
+        "properties" : {
+          "detail" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationError"
+            }
+          }
+        }
+      },
+      "ValidationError" : {
+        "required" : [ "loc", "msg", "type" ],
+        "properties" : {
+          "loc" : {
+            "description" : "Location of the validation error.",
+            "items" : {
+              "oneOf" : [ { }, { } ]
+            }
+          },
+          "msg" : {
+            "description" : "Error message."
+          },
+          "type" : {
+            "description" : "Error type identifier."
+          }
+        }
+      }
+    }
+  }
+}
